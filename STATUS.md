@@ -44,7 +44,7 @@ After the cut-over (a pull request, no live effect): point the `.github/workflow
 ## Next
 
 1. Owner does B (WhatsApp webhook) and approves D.
-2. Confirm the next scheduled workflow run succeeds (C).
+2. Done, checked 2026-12-23 (C): the scheduled runs succeed on the Cloud Run address, and all three workflows are active. GitHub switches off scheduled workflows in a public repository after 60 days without repository activity; this dated line is the activity that restarts that count (expected; the last change to `main` was 2026-10-27).
 3. Upload the yearly panchangam (Vishvavasu 2025, Parabhava 2026, Plavanga 2027-28) from the engine to MongoDB: staging copy `spjrsd_staging.panchangam` first, dry run, then `--apply`, run by the owner (needs `MONGO_URL`). The earlier generated files were in a session scratchpad and are gone; regenerate with the engine (Panchangam repo, `integrations.temple_export`, now 2.6.0), which is Desk · Jyotisha's, so HQ routes. Not verified: how many days of `panchangam` the live database holds (a read-only count settles it).
 4. **Stotram texts**: the 12 entries exist with empty `text_telugu`; the Devasthanam supplies the wording (admin, Stotrams). Telugu liturgy is never AI-authored.
 
