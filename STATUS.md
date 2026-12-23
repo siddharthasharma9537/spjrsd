@@ -41,7 +41,7 @@ Branch `fix/blessings-on-time`. **Cause:** the job emails whoever's date matches
 
 Tests: `backend/tests/test_aashirvachanam_blessings.py`, 16 passed with made-up people and a fake database, on a machine without FastAPI or a MongoDB driver (stand-ins used). **Not run:** the full backend suite, or anything against the live database, MSG91 or Cloud Run. No overlap with #50 to #52 in code.
 
-To put it live (each step on the owner's word): the steps are in `docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM". **Deploy before creating the scheduler job**, or the old code emails twice. The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
+To put it live (each step on the owner's word): the steps are in `docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM". **Deploy before creating the scheduler job**, or the old code emails twice. **Merging is not inert:** the old Render copy of `spjrsd-backend` is running again (checked 2026-12-23: not suspended, auto-deploys `main` when `backend/` changes, on `052302d`) and still answers the WhatsApp bot, so a merge that touches `backend/` redeploys the bot there; it doesn't change the blessings, which run on Cloud Run. The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
 
 ### Cloud Run `spjrsd-backend` (read-only findings)
 
