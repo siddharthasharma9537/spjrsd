@@ -35,6 +35,14 @@ Set to `https://spjrsd-backend-zcjttwuqqa-el.a.run.app` by HQ on 2026-10-27 05:2
 
 Where: Cloud Build in `sohum-509918`; repository `siddharthasharma9537/spjrsd`, branch `main`, included files `backend/**`, configuration `backend/cloudbuild.yaml`. Old: none. Rollback: delete the trigger. Effect: merging a backend change to `main` would deploy it. Not urgent.
 
+### Daily blessings on time: prepared 2026-12-23, not merged or deployed
+
+Branch `fix/blessings-on-time`. **Cause:** the job emails whoever's date matches the day it happens to run, and kept no record. GitHub starts it 5 to 20 hours late, so no run fell on 2 or 15 December (India time) and two fell on the 16th; runs also failed on 25 to 27 October and 11 and 12 November. **Fix** (`backend/app/services/blessings.py`): each blessing is recorded in a new collection `blessing_sends` (hashes only, no names or addresses) before it is emailed, so a second run never repeats it; each run also sends what was missed in the last 3 days, worded as late; one refused address no longer stops the rest; 29 February is kept on the 28th in other years. The first run never looks back, so nothing from before it is sent.
+
+Tests: `backend/tests/test_aashirvachanam_blessings.py`, 16 passed with made-up people and a fake database, on a machine without FastAPI or a MongoDB driver (stand-ins used). **Not run:** the full backend suite, or anything against the live database, MSG91 or Cloud Run. No overlap with #50 to #52 in code.
+
+To put it live (each step on the owner's word): the steps are in `docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM". **Deploy before creating the scheduler job**, or the old code emails twice. The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
+
 ### Cloud Run `spjrsd-backend` (read-only findings)
 
 `https://spjrsd-backend-zcjttwuqqa-el.a.run.app`, revision `spjrsd-backend-00002-wp6`. `/api/health` ok, database ok, msg91, whatsapp and google_oauth configured; CORS allows `https://cheruvugattu.online`. 14 plain settings and 14 secrets present (names checked, never values). **`SEED_SECRET` is not set**, so `POST /api/seed` refuses everyone (safe); `SITE_URL` and `ANTHROPIC_API_KEY` are also unset.
