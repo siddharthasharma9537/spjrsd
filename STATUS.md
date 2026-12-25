@@ -12,7 +12,8 @@ Facts below were checked on 2026-10-27 unless marked. "Not verified" means exact
 
 Render had suspended `cheruvugattu-web` for billing, so `cheruvugattu.online` showed "Service Suspended". Now:
 
-- **Site:** Cloudflare Pages project `cheruvugattu-web`, built from `main` at `0f35d07`, with `cheruvugattu.online` and `www` attached. **Not connected to GitHub: a merge that changes `frontend/` does not publish.** Until that is set up, build with `REACT_APP_BACKEND_URL` and `REACT_APP_GOOGLE_CLIENT_ID` set, then upload `frontend/build` to the project.
+- **Site:** Cloudflare Pages project `cheruvugattu-web`, built from `main` at `0f35d07`, with `cheruvugattu.online` and `www` attached. **A merge that changes `frontend/` does not publish until the owner finishes the setup in the next line.** Until then, build with `REACT_APP_BACKEND_URL` and `REACT_APP_GOOGLE_CLIENT_ID` set, then upload `frontend/build` to the project.
+- **Publishing from GitHub:** workflow `.github/workflows/deploy-website.yml` builds and uploads on a merge to `main` that changes `frontend/**` (Cloudflare does not let a direct-upload project be connected to GitHub later). **Waiting on the owner:** secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, variable `GOOGLE_CLIENT_ID`, then a first run by hand; steps in `docs/deploy/CLOUDFLARE_PAGES.md`. Tested on a laptop only: the same build gives the live site's own bundle (`main.fb7fdd04.js`), and the checks for missing values and `onrender.com` stop it. **Not run:** the workflow on GitHub, or an upload to Cloudflare. Not verified: that the project's production branch is `main` (the first run shows it).
 - **DNS:** moved from GoDaddy to Cloudflare (nameservers `mark` and `veronica.ns.cloudflare.com`); GoDaddy is still the registrar. All 21 records were copied; only the two website records then changed.
 - **Checked:** both addresses 200 over HTTPS, `/sevas` lists the real sevas, `/admin/login` shows the staff form, `/api/health` ok for every service, mail records the same as at GoDaddy. No sign-in, booking or email was tried.
 - **Rollback:** nameservers back to `ns17` and `ns18.domaincontrol.com` (GoDaddy still holds the old records). That points at the suspended Render site, so it helps only if Render is paid and resumed. The Render service is left in place.
@@ -76,7 +77,7 @@ After the cut-over (a pull request, no live effect): point the `.github/workflow
 
 ## Next
 
-1. Publish the website from GitHub automatically (Cloudflare Pages); keep the WhatsApp verify token out of the log and replace it; owner approves D.
+1. Owner sets up publishing from GitHub (`docs/deploy/CLOUDFLARE_PAGES.md`); keep the WhatsApp verify token out of the log and replace it; owner approves D.
 2. Done, checked 2026-12-23 (C): the scheduled runs succeed on the Cloud Run address, and all three workflows are active. GitHub switches off scheduled workflows in a public repository after 60 days without repository activity; this dated line is the activity that restarts that count (expected; the last change to `main` was 2026-10-27).
 3. Upload the yearly panchangam (Vishvavasu 2025, Parabhava 2026, Plavanga 2027-28) from the engine to MongoDB: staging copy `spjrsd_staging.panchangam` first, dry run, then `--apply`, run by the owner (needs `MONGO_URL`). The earlier generated files were in a session scratchpad and are gone; regenerate with the engine (Panchangam repo, `integrations.temple_export`, now 2.6.0), which is Desk · Jyotisha's, so HQ routes. Not verified: how many days of `panchangam` the live database holds (a read-only count settles it).
 4. **Stotram texts**: the 12 entries exist with empty `text_telugu`; the Devasthanam supplies the wording (admin, Stotrams). Telugu liturgy is never AI-authored.
@@ -89,7 +90,7 @@ After the cut-over (a pull request, no live effect): point the `.github/workflow
 
 ## Waiting on the owner
 
-1. Approve **D**.
+1. Set up website publishing: one Cloudflare token, two GitHub secrets, one variable, one first run (`docs/deploy/CLOUDFLARE_PAGES.md`). Approve **D**.
 2. **WhatsApp bot, owner decisions** (not decided by any session): (a) password entry in chat: keep as now (hashed, expiring), or remove it and send a website sign-up link instead (recommended: nothing sensitive typed into a chat, and the minimum of 4 characters stays on the website's rules); (b) retention of `whatsapp_messages` and `whatsapp_sessions.chat_history` (currently kept forever; no deletion exists); (c) whether the bot tells devotees that free-text questions go to a model (Gemini) and are kept. Options and recommendation are in the report to HQ.
 3. Run the MongoDB panchangam upload (Next 3).
 4. **Jio DLT steps 2 to 5** and **Google Business Profile API approval** (Blocked): the owner's accounts.
@@ -111,7 +112,7 @@ After the cut-over (a pull request, no live effect): point the `.github/workflow
 
 Master document: `sohum-contracts` docs/SOHUM_SUITE_AND_CLOUD_CONSOLE.md, section 3.1, row **spjrsd** (not re-read after the cut-over; it still says the cut-over is unfinished).
 
-- **Frontend**: Cloudflare Pages project `cheruvugattu-web` since 2026-12-25, uploaded by hand, calling the Cloud Run backend. DNS at Cloudflare.
+- **Frontend**: Cloudflare Pages project `cheruvugattu-web` since 2026-12-25, uploaded by hand until the GitHub workflow is set up, calling the Cloud Run backend. DNS at Cloudflare.
 - **Backend**: Cloud Run `spjrsd-backend` (`sohum-509918`, `asia-south1`, revision `00003`) since 2026-10-25; the Render copy is suspended and not a fallback. No Cloud Build trigger yet (D), so merging does not deploy it.
 - **Data**: MongoDB Atlas `sohum-cluster`, database `spjrsd`. Uploads: Cloudflare R2. Scheduled jobs: three GitHub Actions workflows calling `/api/cron/...`.
 - **Backend build**: Cloud Run service built from `backend/Dockerfile` (Python 3.12, `uvicorn app.main:app` on `$PORT`), min 0, max 2 instances, 14 secrets in Secret Manager; moved from Render by spjrsd#48 (merged 2026-10-25) after Render suspended the old service on 2026-10-24 ("Free Tier Usage Exceeded"). Checked on the new address then: `/api/health` ok with database ok, `/api/sevas` 27 sevas, a cron endpoint refuses a call without the secret.
