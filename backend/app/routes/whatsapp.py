@@ -783,6 +783,21 @@ def _verify_signature(raw_body: bytes, signature_header: str | None) -> bool:
     return hmac.compare_digest(expected, signature_header.removeprefix("sha256="))
 
 
+class _HideWebhookQuery(logging.Filter):
+    """Meta sends the verify token in the webhook address, and uvicorn logs the
+    address of every request. Log the webhook without its query."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, path, *rest = record.args
+            if "/whatsapp/webhook" in path:
+                record.args = (client, method, path.partition("?")[0], *rest)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_HideWebhookQuery())
+
+
 @router.get("/whatsapp/webhook")
 async def verify_whatsapp_webhook(
     hub_mode: str | None = Query(None, alias="hub.mode"),
