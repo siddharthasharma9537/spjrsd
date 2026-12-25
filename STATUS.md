@@ -68,7 +68,7 @@ Where: Cloud Build in `sohum-509918`; repository `siddharthasharma9537/spjrsd`, 
 
 Tests: `backend/tests/test_aashirvachanam_blessings.py`, 16 passed with made-up people and a fake database, on a machine without FastAPI or a MongoDB driver (stand-ins used). **Not run:** the full backend suite, or anything against the live database, MSG91 or Cloud Run. No overlap with #50 to #52 in code.
 
-Deployed 2026-12-25; the job was not started by hand. Still to do, by the owner in Google Cloud: create the 6 AM scheduler job. The steps are in `docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM". The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
+Deployed 2026-12-25; the job was not started by hand. The owner created the Cloud Scheduler job `temple-daily-blessings` (`asia-south1`, 6:00 AM India time, 3 retries) the same day; its settings were checked. **Not verified yet:** its first run, due 2026-12-26 06:00. The GitHub workflow stays as the backup. Undo: delete the job (`docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM"). The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
 
 ### Cloud Run `spjrsd-backend` (read-only findings)
 
@@ -115,7 +115,7 @@ Master document: `sohum-contracts` docs/SOHUM_SUITE_AND_CLOUD_CONSOLE.md, sectio
 
 - **Frontend**: Cloudflare Pages project `cheruvugattu-web` since 2026-12-25, uploaded by hand until the GitHub workflow is set up, calling the Cloud Run backend. DNS at Cloudflare.
 - **Backend**: Cloud Run `spjrsd-backend` (`sohum-509918`, `asia-south1`, revision `00005`) since 2026-10-25; the Render copy is suspended and not a fallback. No Cloud Build trigger yet (D), so merging does not deploy it.
-- **Data**: MongoDB Atlas `sohum-cluster`, database `spjrsd`. Uploads: Cloudflare R2. Scheduled jobs: three GitHub Actions workflows calling `/api/cron/...`.
+- **Data**: MongoDB Atlas `sohum-cluster`, database `spjrsd`. Uploads: Cloudflare R2. Scheduled jobs: Cloud Scheduler for the daily blessings, and three GitHub Actions workflows calling `/api/cron/...`.
 - **Backend build**: Cloud Run service built from `backend/Dockerfile` (Python 3.12, `uvicorn app.main:app` on `$PORT`), min 0, max 2 instances, 14 secrets in Secret Manager; moved from Render by spjrsd#48 (merged 2026-10-25) after Render suspended the old service on 2026-10-24 ("Free Tier Usage Exceeded"). Checked on the new address then: `/api/health` ok with database ok, `/api/sevas` 27 sevas, a cron endpoint refuses a call without the secret.
 - **Frontend history**: moved off Vercel after the 12 Oct pause (owner-reported 2026-10-14) to Render, and off Render on 2026-12-25; the repository README still says Vercel.
 - **Panchangam**: comes from the engine's yearly export (engine-only since 2026-10-01). New full panchangam page with six cards and upcoming festivals (spjrsd#33, #36), festival reminders ("Today" / "Tomorrow") in the ticker (spjrsd#35), all merged on 13 Oct. spjrsd#33 kept staff editing of panchangam entries as a fallback; the owner confirmed that on 2026-10-14 (decision in section 9 of the master document).
