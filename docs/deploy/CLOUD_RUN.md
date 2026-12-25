@@ -155,6 +155,30 @@ After the WhatsApp fix is on `main`. Steps 1 and 2 are in Cloud Shell, step 4 in
 Meta resends messages that failed in the last 7 days, so a few devotees may get a late reply. Undo: put the old
 callback URL back in Meta; for the old code, send traffic to the previous Cloud Run revision.
 
+## Keep the WhatsApp verify token out of the logs, then replace it (owner)
+
+Meta sends the verify token in the webhook address each time it runs its check. The app leaves it out of its own log,
+but Google Cloud also logs the address of every request, so that needs a setting. In Cloud Shell, **in this order**:
+
+1. Stop Google Cloud from storing those log entries:
+
+   ```bash
+   gcloud logging sinks update _Default --project sohum-509918 --add-exclusion='name=whatsapp-verify-token,filter=httpRequest.requestUrl:"hub.verify_token" OR textPayload:"hub.verify_token"'
+   ```
+
+2. Make a new token. It is stored without being shown:
+
+   ```bash
+   openssl rand -hex 24 | tr -d '\n' | gcloud secrets versions add spjrsd-whatsapp-verify-token --project sohum-509918 --data-file=-
+   ```
+
+3. Deploy `main` (step 1 of "WhatsApp bot on Cloud Run"). The server reads the new token when the new revision starts.
+4. In Meta, enter the new token and save (step 4 there), then send `menu` from another phone.
+
+The bot keeps answering between these steps, because Meta uses the token only when the webhook is saved. Entries logged
+earlier are deleted after 30 days; they hold only the old token. Undo step 1 with
+`gcloud logging sinks update _Default --project sohum-509918 --remove-exclusions=whatsapp-verify-token`.
+
 ## Daily blessings at 6 AM (owner)
 
 GitHub starts scheduled workflows hours late and can drop them, so Google Cloud Scheduler calls the blessings endpoint

@@ -7,6 +7,7 @@ os.environ.setdefault("JWT_SECRET", "x" * 32)
 import asyncio
 import copy
 import itertools
+import logging
 import sys
 import types
 from datetime import datetime, timedelta, timezone
@@ -519,3 +520,15 @@ def test_a_reply_is_addressed_by_number_or_by_user_id(monkeypatch, sender, expec
     monkeypatch.setattr(whatsapp.requests, "post", fake_post)
     asyncio.run(whatsapp._send_whatsapp_text(sender, "namaste"))
     assert posted == [{"messaging_product": "whatsapp", **expected, "type": "text", "text": {"body": "namaste"}}]
+
+
+@pytest.mark.parametrize("path,logged", [
+    ("/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=made-up&hub.challenge=1", "/api/whatsapp/webhook"),
+    ("/api/slots/available?seva_id=1", "/api/slots/available?seva_id=1"),
+])
+def test_the_verify_token_stays_out_of_the_access_log(caplog, path, logged):
+    access = logging.getLogger("uvicorn.access")
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        # The call uvicorn makes for each request.
+        access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "GET", path, "1.1", 200)
+    assert caplog.messages == [f'1.2.3.4:5 - "GET {logged} HTTP/1.1" 200']
