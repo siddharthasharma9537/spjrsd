@@ -416,3 +416,106 @@ def test_the_limit_is_per_number(bot, no_model, clock):
     bot.sent.clear()
     say(bot, "when is the next festival", phone=other)
     assert texts(bot) == ["answer"]
+
+
+# ---- sender without a profile name, or without a visible phone number --------
+
+USER_ID = "IN.13491208655302741918"
+
+
+def receive(message, value=None):
+    message = {"id": f"wamid.auto{next(_ids)}", "type": "text", **message}
+    asyncio.run(whatsapp._handle_inbound_message(message, value or {}))
+
+
+def hidden_says(body, value=None):
+    receive({"from_user_id": USER_ID, "text": {"body": body}}, value)
+
+
+@pytest.mark.parametrize("contacts", [
+    [{"wa_id": PHONE, "profile": {}}],
+    [{"wa_id": PHONE, "profile": {"username": "@lakshmi"}}],
+    [{"wa_id": PHONE, "profile": None}],
+    [{"wa_id": PHONE}],
+    [None],
+    [],
+    None,
+])
+def test_a_missing_profile_name_still_gets_a_reply(bot, contacts):
+    receive({"from": PHONE, "text": {"body": "menu"}}, {"contacts": contacts})
+    assert [to for to, _, _ in bot.sent] == [PHONE, PHONE]
+    assert bot.db.whatsapp_messages.rows[0]["profile_name"] is None
+
+
+def test_a_profile_name_is_still_kept(bot):
+    receive({"from": PHONE, "text": {"body": "menu"}}, {"contacts": [{"profile": {"name": "Lakshmi"}}]})
+    assert bot.db.whatsapp_messages.rows[0]["profile_name"] == "Lakshmi"
+
+
+def test_a_hidden_number_gets_the_whole_conversation(bot, no_model):
+    contacts = {"contacts": [{"profile": {"name": "Lakshmi", "username": "@lakshmi"}, "user_id": USER_ID}]}
+    hidden_says("hi", contacts)
+    assert bot.sent[-1][2]["interactive"]["type"] == "button"  # the language choice
+    hidden_says("telugu", contacts)
+    assert bot.db.session(USER_ID)["language"] == "te"
+    hidden_says("1", contacts)
+    assert texts(bot)[-1] == whatsapp.REPLIES_TE["1"]
+    hidden_says("when is the next festival", contacts)
+    assert texts(bot)[-1] == "answer"
+    assert {to for to, _, _ in bot.sent} == {USER_ID}
+    assert {m["from_user_id"] for m in bot.db.whatsapp_messages.rows} == {USER_ID}
+
+
+def test_a_visible_number_is_used_even_when_a_user_id_comes_with_it(bot):
+    receive({"from": PHONE, "from_user_id": USER_ID, "text": {"body": "1"}})
+    assert [to for to, _, _ in bot.sent] == [PHONE]
+    assert bot.db.session(USER_ID) is None
+
+
+@pytest.mark.parametrize("language,replies", [("en", whatsapp.REPLIES_EN), ("te", whatsapp.REPLIES_TE)])
+def test_a_hidden_number_registers_on_the_website_not_in_chat(bot, language, replies):
+    bot.db.whatsapp_sessions.rows.append({"phone": USER_ID, "language": language})
+    hidden_says("11")
+    assert texts(bot) == [replies["11"]]
+    assert "/register" in replies["11"]
+    assert "reg_state" not in bot.db.session(USER_ID)
+    assert bot.registered == []
+
+
+def test_hidden_numbers_are_rate_limited_one_by_one(bot, no_model, clock):
+    for sender in (USER_ID, "IN.999"):
+        bot.db.whatsapp_sessions.rows.append({"phone": sender, "language": "en"})
+    for _ in range(whatsapp.RATE_LIMIT_MAX_MESSAGES + 1):
+        hidden_says("when is the next festival")
+    assert texts(bot)[-1] == whatsapp.RATE_LIMIT_NOTE
+    receive({"from_user_id": "IN.999", "text": {"body": "when is the next festival"}})
+    assert texts(bot)[-1] == "answer"
+
+
+@pytest.mark.parametrize("message", [
+    {"type": "system", "from": PHONE, "system": {"type": "user_changed_number"}},
+    {"type": "system", "from_user_id": USER_ID, "system": {"type": "user_changed_user_id"}},
+    {"type": "text", "text": {"body": "menu"}},  # no sender at all
+])
+def test_nothing_is_sent_for_a_system_notice_or_an_unknown_sender(bot, message):
+    receive(message)
+    assert bot.sent == []
+
+
+@pytest.mark.parametrize("sender,expected", [
+    (PHONE, {"to": PHONE}),
+    (USER_ID, {"recipient": USER_ID}),
+    ("IN.ENT.11815799212886844830", {"recipient": "IN.ENT.11815799212886844830"}),
+])
+def test_a_reply_is_addressed_by_number_or_by_user_id(monkeypatch, sender, expected):
+    posted = []
+
+    def fake_post(url, headers, json, timeout):
+        posted.append(json)
+        return types.SimpleNamespace(status_code=200, text="")
+
+    monkeypatch.setattr(whatsapp, "WHATSAPP_TOKEN", "token")
+    monkeypatch.setattr(whatsapp, "WHATSAPP_PHONE_NUMBER_ID", "123")
+    monkeypatch.setattr(whatsapp.requests, "post", fake_post)
+    asyncio.run(whatsapp._send_whatsapp_text(sender, "namaste"))
+    assert posted == [{"messaging_product": "whatsapp", **expected, "type": "text", "text": {"body": "namaste"}}]

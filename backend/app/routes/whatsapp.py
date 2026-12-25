@@ -23,14 +23,14 @@ WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN")
 META_APP_SECRET = os.environ.get("META_APP_SECRET")
 
-# Turns (user + assistant messages) of free-text chat kept per phone number in
+# Turns (user + assistant messages) of free-text chat kept per sender in
 # db.whatsapp_sessions.chat_history, for chat_agent conversational context and
 # for intent_router to read a short reply ("book it") against what was just
 # discussed. 6 turns = 3 exchanges - enough for that, not so much it bloats
 # every classify()/ask() call.
 CHAT_HISTORY_TURNS = 6
 
-# Per-number throttle on the WhatsApp path (the web chat has its own per-IP
+# Per-sender throttle on the WhatsApp path (the web chat has its own per-IP
 # one). In memory and per instance, like that one: it resets on restart and
 # each Cloud Run instance counts separately, so it is a brake on a runaway
 # sender, not a hard quota. Over the limit a number gets one notice, then
@@ -50,7 +50,8 @@ RATE_LIMIT_NOTE = (
 )
 
 # All devotee-facing copy lives here, one language per menu item (chosen once
-# per phone number and remembered in db.whatsapp_sessions), so it can be
+# per sender and remembered in db.whatsapp_sessions, whose "phone" key holds the
+# WhatsApp user ID when Meta hides the number), so it can be
 # edited without touching the webhook/routing logic below. Add a new menu
 # item by adding a key to both REPLIES_EN/REPLIES_TE and a matching line +
 # keyword to MENU_KEYWORDS.
@@ -451,6 +452,21 @@ REG_PROMPTS = {
 }
 
 
+def _is_phone_number(sender: str) -> bool:
+    """WhatsApp phone numbers arrive as digits only ("919390353848"). A
+    business-scoped user ID, which Meta sends instead when a devotee's number is
+    hidden behind a WhatsApp username, looks like "IN.13491208655302741918"."""
+    return sender.isascii() and sender.isdigit()
+
+
+def _sender_profile_name(value: dict) -> str | None:
+    """The sender's WhatsApp display name, or None: Meta can leave out the
+    contact, its profile or the name, and it is only kept for reference, so a
+    missing one must never cost the devotee a reply."""
+    contact = (value.get("contacts") or [None])[0] or {}
+    return (contact.get("profile") or {}).get("name")
+
+
 def _normalize_mobile(from_number: str) -> str:
     """WhatsApp reports the sender in E.164-ish form (e.g. "919390353848" -
     country code, no "+"), but the website's devotee records and login form
@@ -506,6 +522,13 @@ def _registration_expired(session: dict) -> bool:
 
 
 async def _start_registration(to: str, language: str):
+    if not _is_phone_number(to):
+        # Registering in chat relies on WhatsApp having shown us the devotee's
+        # number: it becomes the account's mobile and the sign-in name. With
+        # only a user ID there is no number to use (and its digits must never be
+        # taken for one), so send the website's sign-up page instead.
+        await _send_whatsapp_text(to, (REPLIES_EN if language == "en" else REPLIES_TE)["11"])
+        return
     mobile = _normalize_mobile(to)
     prompts = REG_PROMPTS[language]
     existing = await db.devotees.find_one({"mobile": mobile}, {"_id": 0})
@@ -670,11 +693,13 @@ async def _send_whatsapp_payload(to: str, message_type: str, payload: dict):
     # trip to Meta's API. See the fix for the same issue in chat_agent.py/
     # intent_router.py - this is the same problem, just via `requests`
     # instead of a sync SDK client.
+    # Per Meta's guide, a user ID goes in "recipient" with "to" left out.
+    address = {"to": to} if _is_phone_number(to) else {"recipient": to}
     resp = await asyncio.to_thread(
         requests.post,
         f"https://graph.facebook.com/v18.0/{WHATSAPP_PHONE_NUMBER_ID}/messages",
         headers={"Authorization": f"Bearer {WHATSAPP_TOKEN}", "Content-Type": "application/json"},
-        json={"messaging_product": "whatsapp", "to": to, "type": message_type, **payload},
+        json={"messaging_product": "whatsapp", **address, "type": message_type, **payload},
         timeout=15,
     )
     if resp.status_code >= 300:
@@ -797,7 +822,12 @@ async def receive_whatsapp_webhook(request: Request):
 
 
 async def _handle_inbound_message(message: dict, value: dict):
-    from_number = message.get("from")
+    # "from" is the phone number. Meta leaves it out for a devotee who has a
+    # WhatsApp username and hasn't been in touch lately, and identifies them by
+    # "from_user_id" alone. Everything below (session, rate limit, replies) only
+    # needs one stable key per devotee, so either will do.
+    from_user_id = message.get("from_user_id")
+    sender = message.get("from") or from_user_id
     message_type = message.get("type")
     if message_type == "text":
         text_body = message.get("text", {}).get("body")
@@ -824,26 +854,26 @@ async def _handle_inbound_message(message: dict, value: dict):
         logger.info("Skipping already-seen WhatsApp message %s", wa_message_id)
         return
 
-    contacts = value.get("contacts", [])
-    profile_name = contacts[0]["profile"]["name"] if contacts and contacts[0].get("profile") else None
-
     await db.whatsapp_messages.insert_one({
         "id": str(uuid.uuid4()),
-        "from": from_number,
-        "profile_name": profile_name,
+        "from": sender,
+        "from_user_id": from_user_id,
+        "profile_name": _sender_profile_name(value),
         "type": message_type,
         "text": text_body,
         "wa_message_id": wa_message_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
     })
 
-    if not from_number:
+    # "system" is WhatsApp reporting that a devotee changed their number or user
+    # ID, not something they wrote, so it gets no reply.
+    if not sender or message_type == "system":
         return
 
-    if _rate_limited(from_number):
-        if from_number not in _rate_notified:
-            _rate_notified.add(from_number)
-            await _send_whatsapp_text(from_number, RATE_LIMIT_NOTE)
+    if _rate_limited(sender):
+        if sender not in _rate_notified:
+            _rate_notified.add(sender)
+            await _send_whatsapp_text(sender, RATE_LIMIT_NOTE)
         return
 
     stripped = (text_body or "").strip()
@@ -853,10 +883,10 @@ async def _handle_inbound_message(message: dict, value: dict):
     # the router as "" would cost a database snapshot and a model call for
     # nothing, so it gets a short note instead.
     if not stripped:
-        await _send_whatsapp_text(from_number, NON_TEXT_NOTE)
+        await _send_whatsapp_text(sender, NON_TEXT_NOTE)
         return
 
-    session = await db.whatsapp_sessions.find_one({"phone": from_number}, {"_id": 0})
+    session = await db.whatsapp_sessions.find_one({"phone": sender}, {"_id": 0})
     language = session.get("language") if session else None
     reg_state = session.get("reg_state") if session else None
 
@@ -865,28 +895,28 @@ async def _handle_inbound_message(message: dict, value: dict):
     # language-switch shortcuts below, which would otherwise misfire on a
     # devotee whose actual name happens to be "English" or similar.
     if reg_state and _registration_expired(session):
-        await _clear_registration(from_number)
-        await _send_whatsapp_text(from_number, REG_PROMPTS[language or "en"]["expired"])
+        await _clear_registration(sender)
+        await _send_whatsapp_text(sender, REG_PROMPTS[language or "en"]["expired"])
         reg_state = None
     elif reg_state and lowered in REG_ESCAPE_WORDS:
-        await _clear_registration(from_number)
-        await _send_menu(from_number, language or "en")
+        await _clear_registration(sender)
+        await _send_menu(sender, language or "en")
         return
     if reg_state:
-        await _handle_registration_reply(from_number, language or "en", reg_state, session.get("reg_data") or {}, stripped)
+        await _handle_registration_reply(sender, language or "en", reg_state, session.get("reg_data") or {}, stripped)
         return
 
     # Explicit language switch works at any time, regardless of prior state.
     if lowered == "english":
-        await db.whatsapp_sessions.update_one({"phone": from_number}, {"$set": {"language": "en"}}, upsert=True)
-        await _send_menu(from_number, "en")
+        await db.whatsapp_sessions.update_one({"phone": sender}, {"$set": {"language": "en"}}, upsert=True)
+        await _send_menu(sender, "en")
         return
     if lowered == "telugu" or stripped == "తెలుగు":
-        await db.whatsapp_sessions.update_one({"phone": from_number}, {"$set": {"language": "te"}}, upsert=True)
-        await _send_menu(from_number, "te")
+        await db.whatsapp_sessions.update_one({"phone": sender}, {"$set": {"language": "te"}}, upsert=True)
+        await _send_menu(sender, "te")
         return
     if lowered == "language" or stripped == "భాష":
-        await _send_language_prompt(from_number)
+        await _send_language_prompt(sender)
         return
 
     if language is None:
@@ -894,13 +924,13 @@ async def _handle_inbound_message(message: dict, value: dict):
         # here instead of meaning a menu item, since no language is set yet
         # (kept for devotees who type instead of tapping the button).
         if stripped == "1":
-            await db.whatsapp_sessions.update_one({"phone": from_number}, {"$set": {"language": "en"}}, upsert=True)
-            await _send_menu(from_number, "en")
+            await db.whatsapp_sessions.update_one({"phone": sender}, {"$set": {"language": "en"}}, upsert=True)
+            await _send_menu(sender, "en")
         elif stripped == "2":
-            await db.whatsapp_sessions.update_one({"phone": from_number}, {"$set": {"language": "te"}}, upsert=True)
-            await _send_menu(from_number, "te")
+            await db.whatsapp_sessions.update_one({"phone": sender}, {"$set": {"language": "te"}}, upsert=True)
+            await _send_menu(sender, "te")
         else:
-            await _send_language_prompt(from_number)
+            await _send_language_prompt(sender)
         return
 
     # A devotee explicitly asking to see the menu again always gets it,
@@ -911,15 +941,15 @@ async def _handle_inbound_message(message: dict, value: dict):
     # forgot it or just wants it back. This has to work with zero dependency
     # on the AI chat feature being configured at all.
     if lowered in MENU_REQUEST_WORDS:
-        await _send_menu(from_number, language)
+        await _send_menu(sender, language)
         return
 
     option = _resolve_option(stripped)
     if option == "11":
-        await _start_registration(from_number, language)
+        await _start_registration(sender, language)
         return
     if option == "4":
-        await _send_whatsapp_text(from_number, await _accommodation_reply(language))
+        await _send_whatsapp_text(sender, await _accommodation_reply(language))
         return
     if option == "7":
         # Sthala Puranam used to be sent as long wall-of-text messages (2 per
@@ -928,11 +958,11 @@ async def _handle_inbound_message(message: dict, value: dict):
         # devotee's selected menu language, since both language versions of
         # the actual scripture are worth having on hand.
         await _send_whatsapp_document(
-            from_number, f"{SITE}/downloads/sthala-puranam-telugu.pdf",
+            sender, f"{SITE}/downloads/sthala-puranam-telugu.pdf",
             "Sthala Puranam (Telugu).pdf", "📜 స్థల పురాణము",
         )
         await _send_whatsapp_document(
-            from_number, f"{SITE}/downloads/sthala-puranam-english.pdf",
+            sender, f"{SITE}/downloads/sthala-puranam-english.pdf",
             "Sthala Puranam (English).pdf", "📜 Sthala Puranam",
         )
         return
@@ -944,8 +974,8 @@ async def _handle_inbound_message(message: dict, value: dict):
         # typing instead of tapping ("book abhishekam for sunday") or asking
         # a genuine question ("what does abhishekam cost"). _handle_free_text
         # decides which.
-        await _handle_free_text(from_number, language, stripped)
+        await _handle_free_text(sender, language, stripped)
         return
     parts = reply if isinstance(reply, list) else [reply]
     for part in parts:
-        await _send_whatsapp_text(from_number, part)
+        await _send_whatsapp_text(sender, part)
