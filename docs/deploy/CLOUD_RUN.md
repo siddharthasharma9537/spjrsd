@@ -117,6 +117,38 @@ Render once it is upgraded.
    `WHATSAPP_VERIFY_TOKEN`.
 5. **Google sign-in, MSG91 and R2** need no change: they do not depend on the backend's address.
 
+## Daily blessings at 6 AM (owner)
+
+GitHub starts scheduled workflows hours late and can drop them, so Google Cloud Scheduler calls the blessings endpoint
+at 6:00 AM India time and the GitHub workflow stays as the backup. The first three Cloud Scheduler jobs on a billing
+account are free, then $0.10 a month each. In Cloud Shell, **in this order**:
+
+1. After the change is on `main`, and after that day's GitHub blessings run has finished (Actions tab), deploy it.
+   The service keeps its settings and secrets:
+
+   ```bash
+   git clone https://github.com/siddharthasharma9537/spjrsd && cd spjrsd
+   gcloud run deploy spjrsd-backend --source backend --project sohum-509918 --region asia-south1
+   ```
+
+2. Check `GET <address>/api/health` answers `ok`. Don't call the blessings endpoint by hand that day: the old code's
+   emails aren't in the new record, so they would go out again.
+3. Only then create the job (before step 1 it would make the old code email everyone twice):
+
+   ```bash
+   gcloud services enable cloudscheduler.googleapis.com --project sohum-509918
+   gcloud scheduler jobs create http temple-daily-blessings --project sohum-509918 --location asia-south1 \
+     --schedule "0 6 * * *" --time-zone "Asia/Kolkata" --http-method POST \
+     --uri "https://spjrsd-backend-zcjttwuqqa-el.a.run.app/api/cron/aashirvachanam-blessings" \
+     --headers "X-Cron-Secret=$(gcloud secrets versions access latest --secret spjrsd-cron-secret --project sohum-509918)" \
+     --attempt-deadline 300s --max-retry-attempts 3 --min-backoff 5m
+   ```
+
+4. The next morning, the job's page in Cloud Scheduler should show a successful run just after 6:00.
+
+Undo: delete the scheduler job; to go back to the old code, send traffic to the previous Cloud Run revision (delete the
+scheduler job first).
+
 ## After the move
 
 - Measure the first request after 20 idle minutes (cold start) and, if it is slow, consider `--min-instances 1`

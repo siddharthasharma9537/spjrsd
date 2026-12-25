@@ -7,6 +7,7 @@ import os
 import io
 import re
 import asyncio
+import calendar
 import logging
 from urllib.parse import urlencode
 from pathlib import Path
@@ -29,6 +30,7 @@ from app.database.db import db
 from app.routes import contact
 from app.routes import whatsapp
 from app.routes import chat
+from app.services import blessings
 from app.services import syndication
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -3125,18 +3127,21 @@ async def submit_aashirvachanam(data: AashirvachanamCreate):
 async def admin_list_aashirvachanam(user=Depends(require_permission("aashirvachanam:view"))):
     return await db.aashirvachanam.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
 
-def _build_aashirvachanam_message(name: str, occasion_type: str, for_family_member: dict = None) -> str:
+def _build_aashirvachanam_message(name: str, occasion_type: str, for_family_member: dict = None, late_for: str = None) -> str:
     """for_family_member (optional): {"name": ..., "relation": ...} - the email
     still goes to the devotee's own registered address (`name` = devotee name),
-    but the blessing text is written about their family member's occasion."""
+    but the blessing text is written about their family member's occasion.
+    late_for (optional): the occasion's date, e.g. "22 December", when the
+    email goes out after the day, so it never says "today" on the wrong day."""
     MAROON, GOLD, INK, MUTED, PAGE_BG, CARD_BG, BORDER = "#621B00", "#D4AF37", "#2D1B0E", "#8D6E63", "#FFFCF5", "#FFFFFF", "#E6DCCA"
     LOGO_URL = "https://cheruvugattu.online/Assets/Temple_Logo_Transparent.webp"
     occasion_noun = {"Birthday": "birthday", "Wedding Anniversary": "wedding anniversary"}.get(occasion_type, "special day")
 
     if for_family_member:
         member_name, relation = for_family_member["name"], for_family_member["relation"]
+        day_line = f'{late_for} was' if late_for else 'Today is'
         body = (
-            f'Today is the {occasion_noun} of your {relation}, <strong>{member_name}</strong>. '
+            f'{day_line} the {occasion_noun} of your {relation}, <strong>{member_name}</strong>. '
             f'Sri Parvathi Jadala Ramalingeshwara Swamy and Sri Parvathi Devi '
             f'shower their choicest blessings upon {member_name} and your entire family.<br/><br/>'
             f'May {member_name} be blessed with good health, prosperity, and happiness in the year ahead.'
@@ -3146,6 +3151,8 @@ def _build_aashirvachanam_message(name: str, occasion_type: str, for_family_memb
             "Birthday": "on the joyous occasion of your birthday",
             "Wedding Anniversary": "on this blessed occasion of your wedding anniversary",
         }.get(occasion_type, "on this special day")
+        if late_for:
+            occasion_line = f"This blessing reaches you a little late. For your {occasion_noun} on {late_for}"
         body = (
             f'{occasion_line}, Sri Parvathi Jadala Ramalingeshwara Swamy and Sri Parvathi Devi '
             'shower their choicest blessings upon you and your family.<br/><br/>'
@@ -3171,41 +3178,29 @@ def _build_aashirvachanam_message(name: str, occasion_type: str, for_family_memb
         '</div></div></td></tr></table>'
     )
 
+def _compose_blessing(addressee: str, entry: dict, late: bool) -> tuple:
+    """Subject and message for an `aashirvachanam` or `family_members` entry."""
+    occasion = entry["occasion_type"]
+    member = {"name": entry["name"], "relation": entry["relation"]} if "relation" in entry else None
+    whose = f"your {entry['relation']}'s" if member else "your"
+    late_for = f"{entry['day']} {calendar.month_name[entry['month']]}" if late else None
+    subject = f"Aashirvachanam for {whose} {occasion} ({late_for})" if late else f"Aashirvachanam on {whose} {occasion}"
+    return f"{subject} \U0001F64F", _build_aashirvachanam_message(addressee, occasion, for_family_member=member, late_for=late_for)
+
 @api_router.post("/cron/aashirvachanam-blessings")
 async def cron_send_aashirvachanam_blessings(request: Request):
+    """Send today's blessings and any missed in the last few days. Safe to call
+    late or more than once a day: see app/services/blessings.py."""
     if not CRON_SECRET or request.headers.get("X-Cron-Secret") != CRON_SECRET:
         raise HTTPException(status_code=401, detail="Invalid or missing cron secret")
 
     today = datetime.now(IST).date()
-    matches = await db.aashirvachanam.find(
-        {"month": today.month, "day": today.day, "active_flag": True}, {"_id": 0}
-    ).to_list(1000)
-
-    sent = 0
-    for m in matches:
-        message = _build_aashirvachanam_message(m["name"], m["occasion_type"])
-        subject = f"Aashirvachanam on your {m['occasion_type']} \U0001F64F"
-        await send_email_via_msg91([{"email": m["email"]}], subject=subject, message=message)
-        sent += 1
-
-    # Family members have no account/email of their own - the blessing goes to
-    # the devotee's own registered email, personalized with the member's name.
-    family_matches = await db.family_members.find(
-        {"month": today.month, "day": today.day, "active_flag": True}, {"_id": 0}
-    ).to_list(1000)
-    for fm in family_matches:
-        devotee = await db.devotees.find_one({"id": fm["devotee_id"]}, {"_id": 0, "name": 1, "email": 1})
-        if not devotee or not devotee.get("email"):
-            continue
-        message = _build_aashirvachanam_message(
-            devotee["name"], fm["occasion_type"],
-            for_family_member={"name": fm["name"], "relation": fm["relation"]},
-        )
-        subject = f"Aashirvachanam on your {fm['relation']}'s {fm['occasion_type']} \U0001F64F"
-        await send_email_via_msg91([{"email": devotee["email"]}], subject=subject, message=message)
-        sent += 1
-
-    return {"message": "Blessings sent", "sent": sent, "date": today.isoformat()}
+    counts = await blessings.send_due_blessings(db, today, _compose_blessing, send_email_via_msg91)
+    if counts["failed"] or counts["unconfirmed"]:
+        # An error status, so the scheduler shows the run as failed. The next
+        # run retries the failed ones; nobody who got theirs is emailed again.
+        raise HTTPException(status_code=502, detail={"message": "Some blessings were not sent", **counts, "date": today.isoformat()})
+    return {"message": "Blessings sent", **counts, "date": today.isoformat()}
 
 @api_router.post("/admin/send-email")
 async def admin_send_email(data: AdminSendEmail, user=Depends(require_permission("contact_messages:edit"))):

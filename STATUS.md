@@ -43,6 +43,14 @@ Set to `https://spjrsd-backend-zcjttwuqqa-el.a.run.app` by HQ on 2026-10-27 05:2
 
 Where: Cloud Build in `sohum-509918`; repository `siddharthasharma9537/spjrsd`, branch `main`, included files `backend/**`, configuration `backend/cloudbuild.yaml`. Old: none. Rollback: delete the trigger. Effect: merging a backend change to `main` would deploy it. Not urgent.
 
+### Daily blessings on time: merged to `main` 2026-12-23 on the owner's word, not yet deployed to Cloud Run
+
+**Cause:** the job emails whoever's date matches the day it happens to run, and kept no record. GitHub starts it 5 to 20 hours late, so no run fell on 2 or 15 December (India time) and two fell on the 16th; runs also failed on 25 to 27 October and 11 and 12 November. **Fix** (`backend/app/services/blessings.py`): each blessing is recorded in a new collection `blessing_sends` (hashes only, no names or addresses) before it is emailed, so a second run never repeats it; each run also sends what was missed in the last 3 days, worded as late; one refused address no longer stops the rest; 29 February is kept on the 28th in other years. The first run never looks back, so nothing from before it is sent.
+
+Tests: `backend/tests/test_aashirvachanam_blessings.py`, 16 passed with made-up people and a fake database, on a machine without FastAPI or a MongoDB driver (stand-ins used). **Not run:** the full backend suite, or anything against the live database, MSG91 or Cloud Run. No overlap with #50 to #52 in code.
+
+Still to do, by the owner in Google Cloud: deploy to Cloud Run, then create the 6 AM scheduler job. The steps are in `docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM". **Deploy before creating the scheduler job**, or the old code emails twice. **Merging is not inert:** the old Render copy of `spjrsd-backend` is running again (checked 2026-12-23: not suspended, auto-deploys `main` when `backend/` changes, on `052302d`) and still answers the WhatsApp bot, so a merge that touches `backend/` redeploys the bot there; it doesn't change the blessings, which run on Cloud Run. The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
+
 ### Cloud Run `spjrsd-backend` (read-only findings)
 
 `https://spjrsd-backend-zcjttwuqqa-el.a.run.app`, revision `spjrsd-backend-00002-wp6`. `/api/health` ok, database ok, msg91, whatsapp and google_oauth configured; CORS allows `https://cheruvugattu.online`. 14 plain settings and 14 secrets present (names checked, never values). **`SEED_SECRET` is not set**, so `POST /api/seed` refuses everyone (safe); `SITE_URL` and `ANTHROPIC_API_KEY` are also unset.
@@ -52,7 +60,7 @@ After the cut-over (a pull request, no live effect): point the `.github/workflow
 ## Next
 
 1. Owner does B (WhatsApp webhook) and approves D.
-2. Confirm the next scheduled workflow run succeeds (C).
+2. Done, checked 2026-12-23 (C): the scheduled runs succeed on the Cloud Run address, and all three workflows are active. GitHub switches off scheduled workflows in a public repository after 60 days without repository activity; this dated line is the activity that restarts that count (expected; the last change to `main` was 2026-10-27).
 3. Upload the yearly panchangam (Vishvavasu 2025, Parabhava 2026, Plavanga 2027-28) from the engine to MongoDB: staging copy `spjrsd_staging.panchangam` first, dry run, then `--apply`, run by the owner (needs `MONGO_URL`). The earlier generated files were in a session scratchpad and are gone; regenerate with the engine (Panchangam repo, `integrations.temple_export`, now 2.6.0), which is Desk · Jyotisha's, so HQ routes. Not verified: how many days of `panchangam` the live database holds (a read-only count settles it).
 4. **Stotram texts**: the 12 entries exist with empty `text_telugu`; the Devasthanam supplies the wording (admin, Stotrams). Telugu liturgy is never AI-authored.
 
