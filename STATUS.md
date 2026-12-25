@@ -29,11 +29,12 @@ Render had suspended `cheruvugattu-web` for billing, so `cheruvugattu.online` sh
 
 ### WhatsApp bot: live on Cloud Run (2026-12-25)
 
-[#53](https://github.com/siddharthasharma9537/spjrsd/pull/53) (which contains #50 to #52) is merged and deployed as Cloud Run revision `spjrsd-backend-00003-vb2`, and the owner moved Meta's webhook there. Meta's check passed, `messages` is subscribed, and a real message from another phone got the "select your language" reply; Meta's three calls were answered 200 with no errors. **Rollback:** traffic back to `spjrsd-backend-00002-wp6`; the old callback was `https://spjrsd-backend.onrender.com/api/whatsapp/webhook` (suspended).
+[#53](https://github.com/siddharthasharma9537/spjrsd/pull/53) (which contains #50 to #52) was merged and deployed as Cloud Run revision `spjrsd-backend-00003-vb2` (now `00005-2hv`, with #56 and the new verify token), and the owner moved Meta's webhook there. Meta's check passed, `messages` is subscribed, and a real message from another phone got the "select your language" reply; Meta's three calls were answered 200 with no errors. **Rollback:** traffic back to `spjrsd-backend-00002-wp6`; the old callback was `https://spjrsd-backend.onrender.com/api/whatsapp/webhook` (suspended).
 
-- Meta's dashboard shows the app "In development" and says unpublished apps get only test webhooks, yet the real message arrived. Not verified: a message from a phone with no link to the app's admins.
-- **The server's request log records the webhook verify token** each time Meta runs its check, because Meta sends it in the address. To do: keep it out of the log, then replace the token.
-- Not tested live: the rest of the menu, registration, and devotees with a hidden number. No new Telugu wording was added by #53.
+- Meta's dashboard shows the app "In development" and says unpublished apps get only test webhooks, yet real messages from the owner's phones arrive, so that block is not in effect.
+- **Verify token replaced 2026-12-25.** The old one had been written to the server's log on each Meta check and was shown in a session. Now the app logs the webhook without its query ([#56](https://github.com/siddharthasharma9537/spjrsd/pull/56)), a Cloud Logging exclusion `whatsapp-verify-token` drops any entry holding it, and the server uses secret version 2 (version 1 is disabled, not deleted). A made-up token sent to the live server appeared in no log. Not confirmed: that Meta stored the new token, because it made no check on either save; the bot does not need it until the callback address is next saved.
+- Checked live on `00005-2hv`: the English menus and "Logout" reply correctly, with no errors in the log.
+- Not tested live: the menu options themselves, Telugu, registration, and devotees with a hidden number. No new Telugu wording was added by #53.
 
 ### WhatsApp bot hardening (from the read-only review of 2026-10-31), three stacked pull requests, merged through #53 and deployed 2026-12-25
 
@@ -71,13 +72,13 @@ Deployed 2026-12-25; the job was not started by hand. Still to do, by the owner 
 
 ### Cloud Run `spjrsd-backend` (read-only findings)
 
-`https://spjrsd-backend-zcjttwuqqa-el.a.run.app`, revision `spjrsd-backend-00003-vb2` since 2026-12-25 (before: `spjrsd-backend-00002-wp6`; the findings below were read on that one). `/api/health` ok, database ok, msg91, whatsapp and google_oauth configured; CORS allows `https://cheruvugattu.online`. 14 plain settings and 14 secrets present (names checked, never values). **`SEED_SECRET` is not set**, so `POST /api/seed` refuses everyone (safe); `SITE_URL` and `ANTHROPIC_API_KEY` are also unset.
+`https://spjrsd-backend-zcjttwuqqa-el.a.run.app`, revision `spjrsd-backend-00005-2hv` since 2026-12-25 (before that day: `spjrsd-backend-00002-wp6`; the findings below were read on that one). `/api/health` ok, database ok, msg91, whatsapp and google_oauth configured; CORS allows `https://cheruvugattu.online`. 14 plain settings and 14 secrets present (names checked, never values). **`SEED_SECRET` is not set**, so `POST /api/seed` refuses everyone (safe); `SITE_URL` and `ANTHROPIC_API_KEY` are also unset.
 
 After the cut-over (a pull request, no live effect): point the `.github/workflows` fallbacks and `frontend/scripts/generate-sitemap.js` at the new address; fix `docs/deploy/CLOUD_RUN.md`, `docs/PROJECT_SANNIDHI.md` and the README (Vercel, Render).
 
 ## Next
 
-1. Owner sets up publishing from GitHub (`docs/deploy/CLOUDFLARE_PAGES.md`); keep the WhatsApp verify token out of the log and replace it; owner approves D.
+1. Owner sets up publishing from GitHub (`docs/deploy/CLOUDFLARE_PAGES.md`); owner approves D.
 2. Done, checked 2026-12-23 (C): the scheduled runs succeed on the Cloud Run address, and all three workflows are active. GitHub switches off scheduled workflows in a public repository after 60 days without repository activity; this dated line is the activity that restarts that count (expected; the last change to `main` was 2026-10-27).
 3. Upload the yearly panchangam (Vishvavasu 2025, Parabhava 2026, Plavanga 2027-28) from the engine to MongoDB: staging copy `spjrsd_staging.panchangam` first, dry run, then `--apply`, run by the owner (needs `MONGO_URL`). The earlier generated files were in a session scratchpad and are gone; regenerate with the engine (Panchangam repo, `integrations.temple_export`, now 2.6.0), which is Desk · Jyotisha's, so HQ routes. Not verified: how many days of `panchangam` the live database holds (a read-only count settles it).
 4. **Stotram texts**: the 12 entries exist with empty `text_telugu`; the Devasthanam supplies the wording (admin, Stotrams). Telugu liturgy is never AI-authored.
@@ -113,7 +114,7 @@ After the cut-over (a pull request, no live effect): point the `.github/workflow
 Master document: `sohum-contracts` docs/SOHUM_SUITE_AND_CLOUD_CONSOLE.md, section 3.1, row **spjrsd** (not re-read after the cut-over; it still says the cut-over is unfinished).
 
 - **Frontend**: Cloudflare Pages project `cheruvugattu-web` since 2026-12-25, uploaded by hand until the GitHub workflow is set up, calling the Cloud Run backend. DNS at Cloudflare.
-- **Backend**: Cloud Run `spjrsd-backend` (`sohum-509918`, `asia-south1`, revision `00003`) since 2026-10-25; the Render copy is suspended and not a fallback. No Cloud Build trigger yet (D), so merging does not deploy it.
+- **Backend**: Cloud Run `spjrsd-backend` (`sohum-509918`, `asia-south1`, revision `00005`) since 2026-10-25; the Render copy is suspended and not a fallback. No Cloud Build trigger yet (D), so merging does not deploy it.
 - **Data**: MongoDB Atlas `sohum-cluster`, database `spjrsd`. Uploads: Cloudflare R2. Scheduled jobs: three GitHub Actions workflows calling `/api/cron/...`.
 - **Backend build**: Cloud Run service built from `backend/Dockerfile` (Python 3.12, `uvicorn app.main:app` on `$PORT`), min 0, max 2 instances, 14 secrets in Secret Manager; moved from Render by spjrsd#48 (merged 2026-10-25) after Render suspended the old service on 2026-10-24 ("Free Tier Usage Exceeded"). Checked on the new address then: `/api/health` ok with database ok, `/api/sevas` 27 sevas, a cron endpoint refuses a call without the secret.
 - **Frontend history**: moved off Vercel after the 12 Oct pause (owner-reported 2026-10-14) to Render, and off Render on 2026-12-25; the repository README still says Vercel.
