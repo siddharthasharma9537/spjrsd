@@ -117,6 +117,44 @@ Render once it is upgraded.
    `WHATSAPP_VERIFY_TOKEN`.
 5. **Google sign-in, MSG91 and R2** need no change: they do not depend on the backend's address.
 
+## WhatsApp bot on Cloud Run (owner)
+
+After the WhatsApp fix is on `main`. Steps 1 and 2 are in Cloud Shell, step 4 in the Meta App Dashboard.
+
+1. Deploy `main`, after that day's GitHub blessings run has finished (usually by 1 PM India time; Actions tab). The
+   service keeps its settings and secrets. This deploy is also step 1 of "Daily blessings at 6 AM" below:
+
+   ```bash
+   git clone --depth 1 https://github.com/siddharthasharma9537/spjrsd temple-bot && cd temple-bot
+   gcloud run deploy spjrsd-backend --source backend --project sohum-509918 --region asia-south1
+   ```
+
+2. Check that the Meta app secret is set. This must print `META_APP_SECRET`; if it prints nothing, stop, because the
+   bot then refuses every message:
+
+   ```bash
+   gcloud run services describe spjrsd-backend --project sohum-509918 --region asia-south1 --format=yaml | grep -o META_APP_SECRET
+   ```
+
+3. Open `https://spjrsd-backend-zcjttwuqqa-el.a.run.app/api/health`. It should answer `ok`, and it wakes the server so
+   that Meta's check in the next step gets a quick answer.
+4. Meta App Dashboard, the temple's app, WhatsApp, Configuration, Webhook, Edit. Note the old address first. Callback
+   URL: `https://spjrsd-backend-zcjttwuqqa-el.a.run.app/api/whatsapp/webhook`. Verify token: the value of
+   `WHATSAPP_VERIFY_TOKEN`, which this prints on your own screen (don't paste it in a chat):
+
+   ```bash
+   gcloud secrets versions access latest --secret spjrsd-whatsapp-verify-token --project sohum-509918
+   ```
+
+   Save, and check that the `messages` field is still subscribed.
+5. Send `menu` to the temple's WhatsApp number from another phone. The menu, or the language choice for a first-time
+   number, should come back. If not, the reason is in the Cloud Run logs: `META_APP_SECRET is not set` (step 2),
+   `403` on the webhook (the secret is not this Meta app's), or `WhatsApp send to ... failed` (often an expired
+   `WHATSAPP_TOKEN`).
+
+Meta resends messages that failed in the last 7 days, so a few devotees may get a late reply. Undo: put the old
+callback URL back in Meta; for the old code, send traffic to the previous Cloud Run revision.
+
 ## Daily blessings at 6 AM (owner)
 
 GitHub starts scheduled workflows hours late and can drop them, so Google Cloud Scheduler calls the blessings endpoint

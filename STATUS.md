@@ -1,4 +1,4 @@
-# Temple sites status            updated 2026-10-31 by Desk · Temple sites
+# Temple sites status            updated 2026-12-25 (WhatsApp section; the rest 2026-10-31) by Desk · Temple sites
 
 Covers `spjrsd` (this repository, folder `spjrsd-src`; temple site `cheruvugattu.online`, Sri Parvathi Jadala Ramalingeshwara Swamy Devasthanam, Cheruvugattu), one temple among many that SoHum will serve. Any future temple website SoHum builds and runs gets its own section here. `~/Workspace/spjrsd` is not a git repository; it holds posters, packages and outputs. How this ledger works: `sohum-contracts` docs/OPERATING_MODEL.md.
 
@@ -16,6 +16,16 @@ Facts below were checked on 2026-10-27 unless marked. "Not verified" means exact
 | B | Meta WhatsApp webhook callback URL | Pending, the owner's in the Meta dashboard |
 | C | GitHub Actions variable `BACKEND_URL` | **Done 2026-10-27 05:27 UTC** by HQ; workflows not run by hand |
 | D | Cloud Build trigger for `backend/**` | Pending, not approved |
+
+### WhatsApp bot: no replies, fix ready, not merged or deployed (2026-12-25)
+
+**Now:** Render suspended the old `spjrsd-backend` again on 2026-12-24, 12:07 UTC (billing), and Meta's webhook still points there, so nobody gets a reply. In the kept logs before that (from 21 December) every webhook call failed with `KeyError: 'profile'`. Meta resends a failed message for up to 7 days, so those calls may be fewer messages than they look.
+
+**Fix:** branch `fix/whatsapp-no-name-hidden-number`, built on #50 to #52 and brought up to date with `main`, so **merging its one pull request brings all four**. On top of #52: a contact without a profile or name still gets a reply; a devotee whose number WhatsApp hides (a username user, only `from_user_id` sent) is answered through `recipient`, and gets the website's sign-up page instead of registering in chat, because there is no mobile number to store; WhatsApp's own "system" notices get no reply. For such a devotee, `phone` in `whatsapp_sessions` holds the user ID.
+
+Tests: 53 in `test_whatsapp_bot.py`; with three other test files that need no web server, 70 passed on the branch merged with `main`, with stand-ins for FastAPI, bcrypt, the MongoDB driver and the model clients. **Not run:** the rest of the backend suite with this change, and anything against live WhatsApp, Meta, Cloud Run or MongoDB. No new Telugu wording.
+
+**Go-live (owner):** `docs/deploy/CLOUD_RUN.md`, "WhatsApp bot on Cloud Run". It is change B below, and the same deploy also carries the blessings fix.
 
 ### WhatsApp bot hardening (from the read-only review of 2026-10-31), three stacked pull requests, none merged or deployed
 
@@ -49,7 +59,7 @@ Where: Cloud Build in `sohum-509918`; repository `siddharthasharma9537/spjrsd`, 
 
 Tests: `backend/tests/test_aashirvachanam_blessings.py`, 16 passed with made-up people and a fake database, on a machine without FastAPI or a MongoDB driver (stand-ins used). **Not run:** the full backend suite, or anything against the live database, MSG91 or Cloud Run. No overlap with #50 to #52 in code.
 
-Still to do, by the owner in Google Cloud: deploy to Cloud Run, then create the 6 AM scheduler job. The steps are in `docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM". **Deploy before creating the scheduler job**, or the old code emails twice. **Merging is not inert:** the old Render copy of `spjrsd-backend` is running again (checked 2026-12-23: not suspended, auto-deploys `main` when `backend/` changes, on `052302d`) and still answers the WhatsApp bot, so a merge that touches `backend/` redeploys the bot there; it doesn't change the blessings, which run on Cloud Run. The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
+Still to do, by the owner in Google Cloud: deploy to Cloud Run, then create the 6 AM scheduler job. The steps are in `docs/deploy/CLOUD_RUN.md`, "Daily blessings at 6 AM". **Deploy before creating the scheduler job**, or the old code emails twice. **Merging is not inert:** the old Render copy of `spjrsd-backend` was running again (suspended since 2026-12-24; checked 2026-12-23: not suspended, auto-deploys `main` when `backend/` changes, on `052302d`) and still answers the WhatsApp bot, so a merge that touches `backend/` redeploys the bot there; it doesn't change the blessings, which run on Cloud Run. The weekly digest has the same gap (no record of what was sent, a failed Monday is not resent); not changed.
 
 ### Cloud Run `spjrsd-backend` (read-only findings)
 
@@ -88,7 +98,8 @@ After the cut-over (a pull request, no live effect): point the `.github/workflow
 
 ## Open pull requests
 
-- #50, #51 and #52 (WhatsApp hardening, stacked: #50 on `main`, #51 on #50, #52 on #51), awaiting review. #49 (this ledger) is merged.
+- `fix/whatsapp-no-name-hidden-number` (on `main`): the WhatsApp fix to merge; contains #50, #51 and #52, which can be closed once it is in.
+- #50, #51 and #52 (WhatsApp hardening, stacked: #50 on `main`, #51 on #50, #52 on #51), superseded by the one above. #49 (this ledger) is merged.
 
 ## Live
 
